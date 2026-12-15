@@ -75,6 +75,7 @@ input[type=search]{width:100%}
 .chips button{padding:5px 0;font-size:12px;font-variant-numeric:tabular-nums;display:flex;gap:4px;align-items:center;justify-content:center}
 .dot{display:inline-block;width:8px;height:8px;border-radius:2px;background:var(--unk);flex-shrink:0;transition:background .3s ease}
 .dot.on{background:var(--lit)}.dot.off{background:var(--off)}.dot.may{background:var(--maybe)}
+.dot.apx{background:transparent;border:2px solid var(--maybe)}
 .dot.r{border-radius:50%}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
 .stats{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
 .stats b{color:var(--fg);font-weight:600}
@@ -187,8 +188,11 @@ input[type=search]{width:100%}
   function days(){var set={};OPS.forEach(function(o){Object.keys(o.sched).forEach(function(d){set[d]=1;});});var all=Object.keys(set).sort(),from=new Date(Date.now()-864e5).toISOString().slice(0,10),fresh=all.filter(function(d){return d>=from;});return fresh.length?fresh:all.slice(-2);}   // лише вчора, сьогодні, завтра
   // Стан групи оператора: 0 світло є, 1 немає, 2 можливе, 3 немає даних
   function st(op,g,slot){var d=op&&op.sched[dayKey];if(!d||!d[g])return 3;return +d[g].charAt(slot);}
-  function regionShare(op,slot){var n=0,off=0;op.groups.forEach(function(g){var s=st(op,g,slot);if(s===3)return;n++;if(s===1)off++;});return {n:n,off:off};}
+  function regionShare(op,slot){var n=0,off=0,may=0;op.groups.forEach(function(g){var s=st(op,g,slot);if(s===3)return;n++;if(s===1)off++;if(s===2)may++;});return {n:n,off:off,may:may};}
+  // Орієнтовний графік: оператор не публікує точних годин, є лише його шаблон можливих відключень
+  function isApprox(op){return !!op&&/шаблон/.test(op.updated||'');}
   function shareClass(s){return !s.n?'':s.off===0?'ok':s.off*2<s.n?'warn':'bad';}
+  function shareText(op,s){return !s.n?'графік не оголошено':isApprox(op)?'орієнтовно · можливі '+s.may+' з '+s.n+' черг':'без світла '+s.off+' з '+s.n+' груп';}
 
   // ── Будинки всіх міст у пласкі масиви ─────────────────────────────────────
   var N=0;CITIES.forEach(function(c){c.streets.forEach(function(s){N+=s[1].length;});});
@@ -271,9 +275,10 @@ input[type=search]{width:100%}
     if(!op)return '<b>'+esc(nm)+'</b><br>'+(NOGPV[code]||'Для цієї області немає відкритих даних про графіки.');
     if(!op.sched[dayKey]){var ds=Object.keys(op.sched).sort(),ld=ds.length?ds[ds.length-1]:'';
       return '<b>'+esc(nm)+'</b><br>'+esc(op.operator)+'<br>На цей день графік погодинних відключень не оголошено'+(ld?' (останній був '+ld.slice(8,10)+'.'+ld.slice(5,7)+')':'')+'.';}
+    var note=isApprox(op)?'<div style="margin:4px 0;padding:5px 7px;border-left:3px solid #b0762a;font-size:11px">Орієнтовно. Точного графіка оператор у відкритому доступі не публікує — показано години, коли чергу <b>можуть</b> вимкнути за його шаблоном.</div>':'';
     var off=[],may=[],on=[];op.groups.forEach(function(g){var s=st(op,g,slot);(s===1?off:s===2?may:on).push(g);});
     function list(a,bg,fg){return a.map(function(v){return '<span style="display:inline-block;padding:1px 6px;margin:2px 2px 0 0;border-radius:8px;font-size:11px;background:'+bg+';color:'+fg+'">'+esc(v)+'</span>';}).join('')||'—';}
-    return '<b>'+esc(nm)+'</b><br>'+esc(op.operator)+' · '+fmt(t)+'<br>Без світла ('+off.length+'):<br>'+list(off,'#4f74c9','#fff')+
+    return '<b>'+esc(nm)+'</b><br>'+esc(op.operator)+' · '+fmt(t)+note+'<br>Без світла ('+off.length+'):<br>'+list(off,'#4f74c9','#fff')+
       (may.length?'<br>Можливе відключення ('+may.length+'):<br>'+list(may,'#b0762a','#fff'):'')+'<br>Зі світлом ('+on.length+'):<br>'+list(on,'#ffc857','#3a2d00');
   }
   function markers(){
@@ -287,12 +292,15 @@ input[type=search]{width:100%}
       var p=L.polygon(g.rings,{renderer:regRenderer,interactive:far,className:'reg'+(has?'':' nodata'),color:has?(oi===selOp?tok('--now'):tok('--regline')):'#7f8ea6',
         weight:oi===selOp&&has?2.4:1.1,dashArray:has?null:'4 5',fillColor:'#7f8ea6',fillOpacity:has?(far?0.7:0):(!op&&far?0.55:0)}).addTo(regLayer);
       if(!op)made.push([p,'none']);
-      if(has){var w=14,offW=Math.round(w*s.off/s.n*10)/10;
+      if(has&&isApprox(op)){   // орієнтовний графік — тонке штрихування кольору «можливе відключення»
+        defs+='<pattern id="rp-'+g.code+'" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="9" height="9" fill="'+tok('--maybe')+'" fill-opacity=".16"/><rect width="'+(s.may?3:1.2)+'" height="9" fill="'+tok('--maybe')+'"/></pattern>';
+        made.push([p,g.code]);}
+      else if(has){var w=14,offW=Math.round(w*s.off/s.n*10)/10;
         defs+='<pattern id="rp-'+g.code+'" width="'+w+'" height="'+w+'" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="'+w+'" height="'+w+'" fill="'+tok('--lit')+'"/>'+(offW>0?'<rect width="'+offW+'" height="'+w+'" fill="'+tok('--off')+'"/>':'')+'</pattern>';
         made.push([p,g.code]);}
       if(far){
         var nm=REGNAME[g.code]||g.code;
-        p.bindTooltip(esc(nm)+'<br>'+(has?'без світла: '+s.off+' з '+s.n+' груп':(op?'графік на цей день не оголошено':(NOGPV[g.code]||'немає відкритих даних'))),{className:'reg',sticky:true});
+        p.bindTooltip(esc(nm)+'<br>'+(has?(isApprox(op)?'орієнтовно: можливі відключення у '+s.may+' з '+s.n+' черг':'без світла: '+s.off+' з '+s.n+' груп'):(op?'графік на цей день не оголошено':(NOGPV[g.code]||'немає відкритих даних'))),{className:'reg',sticky:true});
         p.on('click',function(ev){L.DomEvent.stopPropagation(ev);if(op){selOp=oi;selGroup=null;sel=-1;filter=null;update();}
           p.closeTooltip();L.popup({maxWidth:280}).setLatLng(ev.latlng).setContent(regionPopup(nm,op,slot,g.code)).openOn(map);});
       }
@@ -341,7 +349,7 @@ input[type=search]{width:100%}
     OPS.forEach(function(op,oi){
       var s=regionShare(op,slot),b=document.createElement('button');b.type='button';
       b.setAttribute('aria-pressed',oi===selOp?'true':'false');
-      b.innerHTML='<span class="dot r '+shareClass(s)+'"></span> '+esc(op.region)+'<small>'+(s.n?'без світла '+s.off+' з '+s.n+' груп':'графік не оголошено')+'</small>';
+      b.innerHTML='<span class="dot r '+(isApprox(op)&&s.n?'apx':shareClass(s))+'"></span> '+esc(op.region)+'<small>'+shareText(op,s)+'</small>';
       b.addEventListener('click',function(){pickOp(oi,true);});box.appendChild(b);
     });
     var op=OPS[selOp];
