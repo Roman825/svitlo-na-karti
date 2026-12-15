@@ -265,8 +265,10 @@ input[type=search]{width:100%}
   map.createPane('regPane');map.getPane('regPane').style.zIndex=350;
   var regRenderer=L.svg({pane:'regPane'}),REGNAME={};
   var regLayer=L.layerGroup().addTo(map),cityLayer=L.layerGroup().addTo(map);
-  function regionPopup(nm,op,slot){
-    if(!op)return '<b>'+esc(nm)+'</b><br>Для цієї області немає відкритих даних про графіки.';
+  // Області, де графіків погодинних відключень немає взагалі
+  var NOGPV={luhansk:'Тимчасово окупована територія — графіків немає.',crimea:'Тимчасово окупована територія — графіків немає.',donetsk:'Оператор не публікує графіків погодинних відключень.',kherson:'Оператор не публікує графіків погодинних відключень.'};
+  function regionPopup(nm,op,slot,code){
+    if(!op)return '<b>'+esc(nm)+'</b><br>'+(NOGPV[code]||'Для цієї області немає відкритих даних про графіки.');
     if(!op.sched[dayKey]){var ds=Object.keys(op.sched).sort(),ld=ds.length?ds[ds.length-1]:'';
       return '<b>'+esc(nm)+'</b><br>'+esc(op.operator)+'<br>На цей день графік погодинних відключень не оголошено'+(ld?' (останній був '+ld.slice(8,10)+'.'+ld.slice(5,7)+')':'')+'.';}
     var off=[],may=[],on=[];op.groups.forEach(function(g){var s=st(op,g,slot);(s===1?off:s===2?may:on).push(g);});
@@ -283,19 +285,21 @@ input[type=search]{width:100%}
       var oi=-1;OPS.forEach(function(o,i){if(o.region_code===g.code&&oi<0)oi=i;});
       var op=oi>=0?OPS[oi]:null,s=op?regionShare(op,slot):{n:0,off:0},has=s.n>0;
       var p=L.polygon(g.rings,{renderer:regRenderer,interactive:far,className:'reg'+(has?'':' nodata'),color:has?(oi===selOp?tok('--now'):tok('--regline')):'#7f8ea6',
-        weight:oi===selOp&&has?2.4:1.1,dashArray:has?null:'4 5',fillColor:'#7f8ea6',fillOpacity:has?(far?0.7:0):0}).addTo(regLayer);
+        weight:oi===selOp&&has?2.4:1.1,dashArray:has?null:'4 5',fillColor:'#7f8ea6',fillOpacity:has?(far?0.7:0):(!op&&far?0.55:0)}).addTo(regLayer);
+      if(!op)made.push([p,'none']);
       if(has){var w=14,offW=Math.round(w*s.off/s.n*10)/10;
         defs+='<pattern id="rp-'+g.code+'" width="'+w+'" height="'+w+'" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="'+w+'" height="'+w+'" fill="'+tok('--lit')+'"/>'+(offW>0?'<rect width="'+offW+'" height="'+w+'" fill="'+tok('--off')+'"/>':'')+'</pattern>';
         made.push([p,g.code]);}
       if(far){
         var nm=REGNAME[g.code]||g.code;
-        p.bindTooltip(esc(nm)+'<br>'+(has?'без світла: '+s.off+' з '+s.n+' груп':(op?'графік на цей день не оголошено':'немає відкритих даних')),{className:'reg',sticky:true});
+        p.bindTooltip(esc(nm)+'<br>'+(has?'без світла: '+s.off+' з '+s.n+' груп':(op?'графік на цей день не оголошено':(NOGPV[g.code]||'немає відкритих даних'))),{className:'reg',sticky:true});
         p.on('click',function(ev){L.DomEvent.stopPropagation(ev);if(op){selOp=oi;selGroup=null;sel=-1;filter=null;update();}
-          p.closeTooltip();L.popup({maxWidth:280}).setLatLng(ev.latlng).setContent(regionPopup(nm,op,slot)).openOn(map);});
+          p.closeTooltip();L.popup({maxWidth:280}).setLatLng(ev.latlng).setContent(regionPopup(nm,op,slot,g.code)).openOn(map);});
       }
     });
     var svg=regRenderer._container;
     if(svg){var d=svg.querySelector('defs');if(!d){d=document.createElementNS('http://www.w3.org/2000/svg','defs');svg.insertBefore(d,svg.firstChild);}
+      defs+='<pattern id="rp-none" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="'+tok('--unk')+'" fill-opacity=".18"/><rect width="1.6" height="7" fill="'+tok('--unk')+'"/></pattern>';
       d.innerHTML=defs;made.forEach(function(m){var el=m[0].getElement();if(el)el.setAttribute('fill','url(#rp-'+m[1]+')');});}
     if(false)CITIES.forEach(function(c){   // окрема мітка міста не потрібна
       var m=L.marker([c.lat,c.lon],{icon:L.divIcon({className:'citychip',html:'<span>🏠 '+esc(c.name)+'</span>',iconSize:null})}).addTo(cityLayer);
