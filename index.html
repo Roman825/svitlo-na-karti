@@ -412,7 +412,7 @@ input[type=search]{width:100%}
 
   // ── Завантаження ──────────────────────────────────────────────────────────
   function getJSON(url){return fetch(url+(url.indexOf('?')<0?'?':'&')+'t='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();});}
-  function loadLive(){OPS.forEach(function(op){if(!op.source_url)return;getJSON(op.source_url).then(function(j){useLive(op,j);update();}).catch(function(){});});}
+  function loadLive(){OPS.forEach(function(op){if(!op.source_url||!/raw\.githubusercontent\.com/.test(op.source_url))return;   /* напряму читаємо лише відкриті JSON-файли; решту графіків дає сервер */getJSON(op.source_url).then(function(j){useLive(op,j);update();}).catch(function(){});});}
   var m0=kyivMin(new Date());t=m0-m0%30;
   update();
   getJSON('api/schedules.json').then(function(j){
